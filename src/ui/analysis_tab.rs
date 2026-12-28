@@ -1030,6 +1030,16 @@ impl AnalysisTab {
         let mut open = true;
         let mut choice: Option<(PathBuf, Option<String>)> = None;
         let mut bulk: Option<u8> = None;
+        // the user's choices that are not in the files yet
+        let o = cx.settings.analysis.clone();
+        let unwritten: Vec<PathBuf> = cx.lib.tracks.iter().filter(|t| {
+            let Some(a) = self.results.get(&t.path).filter(|a| a.verdict.as_ref().map(|v| v.status == Status::Manual).unwrap_or(false)) else { return false };
+            let new = a.genres(&o);
+            o.write_genre && !new.is_empty() && !(o.genre_mode == GenreMode::OnlyEmpty && !t.genres.is_empty()) && !new.iter().all(|g| t.genres.contains(g))
+        }).map(|t| t.path.clone()).collect();
+        let can_write = self.job.is_none() && self.wjob.is_none() && self.pjob.is_none() && self.vjob.is_none();
+        let writing = self.wjob.as_ref().map(|w| (w.done, w.total));
+        let mut write = false;
         egui::Window::new("Κομμάτια προς έλεγχο (genre)").open(&mut open).default_size([1100.0, 640.0]).resizable(true).show(cx.egui, |ui| {
             ui.label("Για αυτά τα κομμάτια δεν υπάρχει αρκετή βεβαιότητα ή οι πηγές διαφωνούν. Αν δεν επιλέξεις είδος, δεν γράφεται genre (BPM/Key γράφονται κανονικά). Δεξί κλικ στον τίτλο: άνοιγμα/αναπαραγωγή του αρχείου.");
             ui.horizontal_wrapped(|ui| {
@@ -1040,6 +1050,12 @@ impl AnalysisTab {
                     }
                 });
                 ui.label(format!("{} κομμάτια", rows.len()));
+                if ui.add_enabled(can_write && !unwritten.is_empty(), theme::primary_btn(format!("💾 Εγγραφή των επιλογών ({})", unwritten.len()))).on_hover_text("Γράφει στα tags τα κομμάτια για τα οποία διάλεξες είδος (μαζί με όσα άλλα πεδία είναι ενεργά στις Ρυθμίσεις). Αναιρείται από το «Αναίρεση».").clicked() {
+                    write = true;
+                }
+                if let Some((done, total)) = writing {
+                    ui.label(format!("εγγραφή {done}/{total}…"));
+                }
             });
             ui.horizontal_wrapped(|ui| {
                 ui.label("Μαζικά (μόνο για όσα φαίνονται):");
@@ -1157,6 +1173,9 @@ impl AnalysisTab {
         }
         if !decided.is_empty() {
             self.persist(cx, &decided);
+        }
+        if write {
+            self.start_write(cx, unwritten);
         }
     }
 
